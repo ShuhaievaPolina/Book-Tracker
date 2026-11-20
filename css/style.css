@@ -158,6 +158,12 @@ button:hover {
   opacity: 0.8;
 }
 
+.card.planned {
+  background-color: #faf6f2;
+  border: 1px dashed #8c7b75;
+  opacity: 0.85;
+}
+
 .card p:has(.status-select) {
   display: flex;
   align-items: center;
@@ -233,6 +239,20 @@ button:hover {
 
 .retry-button:hover {
   background-color: #d32f2f;
+  color: #ffffff;
+}
+
+.delete-btn {
+  margin-top: auto;
+  background-color: #ffffff;
+  color: #b71c1c;
+  border: 1px solid #b71c1c;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.85rem;
+}
+
+.delete-btn:hover {
+  background-color: #b71c1c;
   color: #ffffff;
 }
 

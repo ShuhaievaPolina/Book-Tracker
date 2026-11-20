@@ -1,54 +1,54 @@
 console.log("app.js підключено");
 
 const API_URL = "https://openlibrary.org/search.json?q=";
-const STORAGE_KEY = "tracker_books";
-const MIGRATION_FLAG = "tracker_books_migrated";
+const STORAGE_KEY = "tracker_books_v2";
+const MIGRATION_FLAG = "tracker_books_migrated_v2";
 const DB_NAME = "BooksDB";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = "books";
 
 const defaultBooks = [
   {
     id: 1,
     title: "Алхімік",
-    pages: 160,
-    finished: true,
     author: "Пауло Коельо",
+    status: "прочитано",
+    rating: 5,
   },
   {
     id: 2,
     title: "1984",
-    pages: 328,
-    finished: false,
     author: "Джордж Оруелл",
+    status: "читаю",
+    rating: 5,
   },
   {
     id: 3,
     title: "Гордість та упередження",
-    pages: 424,
-    finished: false,
     author: "Джейн Остін",
+    status: "в планах",
+    rating: 5,
   },
   {
     id: 4,
     title: "Маленький принц",
-    pages: 96,
-    finished: true,
     author: "Антуан де Сент-Екзюпері",
+    status: "прочитано",
+    rating: 3,
   },
   {
     id: 5,
     title: "Великий Гетсбі",
-    pages: 180,
-    finished: false,
     author: "Френсіс Скотт Фіцджеральд",
+    status: "в планах",
+    rating: 4,
   },
   {
     id: 6,
     title: "451 градус за Фаренгейтом",
-    pages: 249,
-    finished: true,
     author: "Рей Бредбері",
+    status: "прочитано",
+    rating: 4,
   },
 ];
 
@@ -56,8 +56,9 @@ let books = [];
 
 const listContainer = document.querySelector("#books-list");
 const booksCount = document.querySelector("#books-count");
-const readingCount = document.querySelector("#reading-count");
 const readCount = document.querySelector("#read-count");
+const readingCount = document.querySelector("#reading-count");
+const plannedCount = document.querySelector("#planned-count");
 const form = document.querySelector("#add-book-form");
 const authorInput = document.querySelector("#author");
 const searchInput = document.querySelector("#search-input");
@@ -70,12 +71,10 @@ const statusFilter = document.querySelector("#status-filter");
 const dbErrorContainer = document.querySelector("#db-error");
 const dbErrorText = document.querySelector("#db-error-text");
 
-// Збереження масиву книг у localStorage у вигляді JSON-рядка
 function saveToLocalStorage(items) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
 }
 
-// Зчитування книг із localStorage із захистом від пошкоджених даних
 function loadFromLocalStorage() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -98,9 +97,10 @@ function openDB() {
 
     request.onupgradeneeded = (event) => {
       const db = event.target.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: "id" });
+      if (db.objectStoreNames.contains(STORE_NAME)) {
+        db.deleteObjectStore(STORE_NAME);
       }
+      db.createObjectStore(STORE_NAME, { keyPath: "id" });
     };
 
     request.onsuccess = () => resolve(request.result);
@@ -141,7 +141,6 @@ async function deleteBookFromDB(id) {
   });
 }
 
-// Виведення помилки роботи з БД користувачу
 function showDBError(message) {
   if (dbErrorContainer && dbErrorText) {
     dbErrorText.textContent = message;
@@ -149,7 +148,6 @@ function showDBError(message) {
   }
 }
 
-//Міграція та ініціалізація даних
 async function initApp() {
   try {
     let dbBooks = await getAllBooksFromDB();
@@ -161,8 +159,11 @@ async function initApp() {
 
       for (const book of sourceBooks) {
         const bookWithId = {
-          ...book,
           id: book.id || Date.now() + Math.random(),
+          title: book.title,
+          author: book.author,
+          status: book.status || "в планах",
+          rating: Number(book.rating) || 5,
         };
         await saveBookToDB(bookWithId);
       }
@@ -174,13 +175,10 @@ async function initApp() {
 
     books = dbBooks;
     applyFilterAndRender();
-
-    const readPages = finishedBooksPages(books);
-    console.log(`Загальна кількість сторінок прочитаних книг: ${readPages}`);
   } catch (error) {
     console.error("Помилка доступу до IndexedDB:", error);
     showDBError(
-      "Не вдалося відкрити локальну базу даних IndexedDB (можливо, увімкнено приватний режим). Використовується резервне сховище.",
+      "Не вдалося відкрити локальну базу даних IndexedDB. Використовується резервне сховище.",
     );
 
     const localBooks = loadFromLocalStorage();
@@ -189,29 +187,12 @@ async function initApp() {
   }
 }
 
-function finishedBooksPages(booksList) {
-  let totalPages = 0;
-
-  for (const book of booksList) {
-    if (book.finished === true) {
-      totalPages += book.pages;
-    }
-  }
-
-  return totalPages;
-}
-
-const pagesPerDay = (pages, days) => Math.round(pages / days);
-
-// Фільтрація масиву з IndexedDB перед рендером
 function applyFilterAndRender() {
   const filterValue = statusFilter ? statusFilter.value : "all";
   let filtered = books;
 
-  if (filterValue === "read") {
-    filtered = books.filter((b) => b.finished === true);
-  } else if (filterValue === "reading") {
-    filtered = books.filter((b) => b.finished === false);
+  if (filterValue !== "all") {
+    filtered = books.filter((b) => b.status === filterValue);
   }
 
   renderBooks(filtered);
@@ -230,6 +211,9 @@ function renderBooks(booksArray) {
     const author = document.createElement("p");
     author.textContent = `Автор: ${book.author}`;
 
+    const rating = document.createElement("p");
+    rating.textContent = `Рейтинг: ${"★".repeat(book.rating)} (${book.rating}/5)`;
+
     const statusWrapper = document.createElement("p");
     statusWrapper.textContent = "Статус: ";
 
@@ -238,33 +222,45 @@ function renderBooks(booksArray) {
 
     const statusSelect = document.createElement("select");
     statusSelect.classList.add("status-select");
-
     statusSelect.dataset.id = book.id;
 
     statusSelect.innerHTML = `
-      <option value="true" ${book.finished ? "selected" : ""}>Прочитано</option>
-      <option value="false" ${!book.finished ? "selected" : ""}>Читаю</option>
+      <option value="прочитано" ${book.status === "прочитано" ? "selected" : ""}>Прочитано</option>
+      <option value="читаю" ${book.status === "читаю" ? "selected" : ""}>Читаю</option>
+      <option value="в планах" ${book.status === "в планах" ? "selected" : ""}>В планах</option>
     `;
 
-    if (book.finished) {
+    if (book.status === "прочитано") {
       statusBadge.classList.add("status-read");
-    } else {
+    } else if (book.status === "читаю") {
       statusBadge.classList.add("status-reading");
       bookCard.classList.add("unread");
+    } else {
+      statusBadge.classList.add("status-planned");
+      bookCard.classList.add("planned");
     }
 
+    const deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.classList.add("delete-btn");
+    deleteBtn.dataset.id = book.id;
+    deleteBtn.textContent = "Видалити";
+
     statusWrapper.append(statusBadge, statusSelect);
-    bookCard.append(title, author, statusWrapper);
+    bookCard.append(title, author, rating, statusWrapper, deleteBtn);
     listContainer.append(bookCard);
   });
 
+  // Оновлення статистики читання
   const totalBooks = books.length;
-  const finishedTotal = books.filter((b) => b.finished === true).length;
-  const readingTotal = totalBooks - finishedTotal;
+  const readTotal = books.filter((b) => b.status === "прочитано").length;
+  const readingTotal = books.filter((b) => b.status === "читаю").length;
+  const plannedTotal = books.filter((b) => b.status === "в планах").length;
 
   booksCount.textContent = `Загальна кількість книг: ${totalBooks}`;
+  if (readCount) readCount.textContent = `Прочитано книг: ${readTotal}`;
   if (readingCount) readingCount.textContent = `Читаю зараз: ${readingTotal}`;
-  if (readCount) readCount.textContent = `Прочитано книг: ${finishedTotal}`;
+  if (plannedCount) plannedCount.textContent = `В планах: ${plannedTotal}`;
 }
 
 function showLoading(isLoading) {
@@ -296,8 +292,8 @@ async function loadData(query) {
         id: Date.now() + idx,
         title: doc.title,
         author: doc.author_name ? doc.author_name[0] : "Невідомий автор",
-        pages: doc.first_publish_year || 0,
-        finished: false,
+        status: "в планах",
+        rating: 5,
       };
     });
 
@@ -306,7 +302,7 @@ async function loadData(query) {
     if (error.message === "За вашим запитом нічого не знайдено.") {
       showError(error.message);
     } else {
-      showError("Не вдалося завантажити дані. спробуйте пізніше.");
+      showError("Не вдалося завантажити дані. Спробуйте пізніше.");
     }
     console.error("Деталі помилки:", error);
   } finally {
@@ -330,22 +326,21 @@ retryButton.addEventListener("click", () => {
   }
 });
 
-// Фільтрація списку при зміні селекта фільтра
 if (statusFilter) {
   statusFilter.addEventListener("change", () => {
     applyFilterAndRender();
   });
 }
 
-// Зміна статусу книги
+// Оновлення статусу книги
 listContainer.addEventListener("change", async (event) => {
   if (event.target.classList.contains("status-select")) {
     const bookId = Number(event.target.dataset.id);
-    const newStatus = event.target.value === "true";
+    const newStatus = event.target.value;
 
     const targetBook = books.find((b) => b.id === bookId);
     if (targetBook) {
-      targetBook.finished = newStatus;
+      targetBook.status = newStatus;
 
       saveToLocalStorage(books);
       try {
@@ -356,11 +351,26 @@ listContainer.addEventListener("change", async (event) => {
       }
 
       applyFilterAndRender();
-      const finishedPages = finishedBooksPages(books);
-      console.log(
-        `Загальна кількість сторінок прочитаних книг: ${finishedPages}`,
-      );
     }
+  }
+});
+
+// Видалення книги
+listContainer.addEventListener("click", async (event) => {
+  if (event.target.classList.contains("delete-btn")) {
+    const bookId = Number(event.target.dataset.id);
+
+    books = books.filter((b) => b.id !== bookId);
+    saveToLocalStorage(books);
+
+    try {
+      await deleteBookFromDB(bookId);
+      books = await getAllBooksFromDB();
+    } catch (error) {
+      console.error("Помилка видалення книги з IndexedDB:", error);
+    }
+
+    applyFilterAndRender();
   }
 });
 
@@ -378,14 +388,14 @@ form.addEventListener("submit", async (event) => {
 
   const titleInput = document.querySelector("#title");
   const statusInput = document.querySelector("#status");
-  const pagesInput = document.querySelector("#pages");
+  const ratingInput = document.querySelector("#rating");
 
   const newBook = {
     id: Date.now(),
     title: titleInput.value.trim(),
     author: authorInput.value.trim(),
-    finished: statusInput.value === "true",
-    pages: Number(pagesInput.value),
+    status: statusInput.value,
+    rating: Number(ratingInput.value),
   };
 
   books.push(newBook);
