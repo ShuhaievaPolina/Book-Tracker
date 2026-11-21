@@ -242,8 +242,70 @@ button:hover {
   color: #ffffff;
 }
 
-.delete-btn {
+/* Притискаємо блок прогресу до низу картки (над кнопкою "Видалити") */
+.reading-progress {
   margin-top: auto;
+  padding-top: 0.6rem;
+}
+
+.progress-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.85rem;
+  margin-bottom: 4px;
+  color: #4a2e2b;
+}
+
+.progress-track {
+  width: 100%;
+  height: 10px;
+  background-color: #e8ded8;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid #d7ccc8;
+}
+
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background-color: #8b5a2b;
+  border-radius: 4px;
+  transition:
+    width 0.45s cubic-bezier(0.25, 0.8, 0.25, 1),
+    background-color 0.3s ease;
+}
+
+.progress-fill.is-complete {
+  background-color: #4b8b3b;
+}
+
+.progress-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.progress-input {
+  width: 65px;
+  margin-bottom: 0;
+  padding: 0.2rem 0.4rem;
+  font-size: 0.85rem;
+  border: 1px solid #d7ccc8;
+  border-radius: 4px;
+}
+
+.page-btn {
+  padding: 0.2rem 0.5rem;
+  font-size: 0.8rem;
+  border-radius: 4px;
+  background-color: #8b5a2b;
+  color: #fff;
+}
+
+.delete-btn {
+  margin-top: 0.6rem;
   background-color: #ffffff;
   color: #b71c1c;
   border: 1px solid #b71c1c;
