@@ -6,6 +6,7 @@ const MIGRATION_FLAG = "tracker_books_migrated_v3";
 const DB_NAME = "BooksDB";
 const DB_VERSION = 3;
 const STORE_NAME = "books";
+const VALID_STATUSES = ["читаю", "прочитано", "в планах"];
 
 const defaultBooks = [
   {
@@ -65,28 +66,20 @@ const defaultBooks = [
 ];
 
 let books = [];
+let dbErrorMessage = "";
 
-const listContainer = document.querySelector("#books-list");
+const appContainer = document.querySelector("#app");
 const booksCount = document.querySelector("#books-count");
 const readCount = document.querySelector("#read-count");
 const readingCount = document.querySelector("#reading-count");
 const plannedCount = document.querySelector("#planned-count");
-const form = document.querySelector("#add-book-form");
-const authorInput = document.querySelector("#author");
-const searchInput = document.querySelector("#search-input");
-const searchButton = document.querySelector("#search-button");
-const loadingIndicator = document.querySelector("#loading-indicator");
-const errorContainer = document.querySelector("#error-container");
-const errorText = document.querySelector("#error-text");
-const retryButton = document.querySelector("#retry-button");
-const statusFilter = document.querySelector("#status-filter");
-const dbErrorContainer = document.querySelector("#db-error");
-const dbErrorText = document.querySelector("#db-error-text");
 
+// Збереження списку книг у localStorage
 function saveToLocalStorage(items) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
 }
 
+// Завантаження списку книг із localStorage
 function loadFromLocalStorage() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -153,10 +146,11 @@ async function deleteBookFromDB(id) {
   });
 }
 
-function showDBError(message) {
+// Відображення повідомлення про помилку доступу до IndexedDB
+function showDBError(message, dbErrorContainer, dbErrorText) {
   if (dbErrorContainer && dbErrorText) {
     dbErrorText.textContent = message;
-    dbErrorContainer.style.display = "flex";
+    dbErrorContainer.style.display = message ? "flex" : "none";
   }
 }
 
@@ -174,7 +168,8 @@ function updateStatistics() {
   const readingTotal = books.filter((b) => b.status === "читаю").length;
   const plannedTotal = books.filter((b) => b.status === "в планах").length;
 
-  booksCount.textContent = `Загальна кількість книг: ${totalBooks}`;
+  if (booksCount)
+    booksCount.textContent = `Загальна кількість книг: ${totalBooks}`;
   if (readCount) readCount.textContent = `Прочитано книг: ${readTotal}`;
   if (readingCount) readingCount.textContent = `Читаю зараз: ${readingTotal}`;
   if (plannedCount) plannedCount.textContent = `В планах: ${plannedTotal}`;
@@ -200,26 +195,28 @@ function applyCardStatusStyles(cardElement, badgeElement, status) {
   }
 }
 
-function applyFilterAndRender() {
-  const filterValue = statusFilter ? statusFilter.value : "all";
-  let filtered = books;
-
-  if (filterValue !== "all") {
-    filtered = books.filter((b) => b.status === filterValue);
-  }
-
-  renderBooks(filtered);
-}
-
-function renderBooks(booksArray) {
+// Рендер списку карток книг у переданий контейнер
+function renderBooks(booksArray, listContainer) {
+  if (!listContainer) return;
   listContainer.innerHTML = "";
+
+  if (booksArray.length === 0) {
+    listContainer.innerHTML = `<p class="empty-message">Книг у цій категорії поки немає.</p>`;
+    updateStatistics();
+    return;
+  }
 
   booksArray.forEach((book) => {
     const bookCard = document.createElement("article");
     bookCard.classList.add("card");
 
     const title = document.createElement("h3");
-    title.textContent = book.title;
+    const titleLink = document.createElement("a");
+    titleLink.href = `#/books/${book.id}`;
+    titleLink.dataset.link = "";
+    titleLink.classList.add("card-title-link");
+    titleLink.textContent = book.title;
+    title.append(titleLink);
 
     const author = document.createElement("p");
     author.textContent = `Автор: ${book.author}`;
@@ -280,6 +277,12 @@ function renderBooks(booksArray) {
       fillEl.style.width = `${percent}%`;
     });
 
+    const detailsLink = document.createElement("a");
+    detailsLink.href = `#/books/${book.id}`;
+    detailsLink.dataset.link = "";
+    detailsLink.classList.add("details-link");
+    detailsLink.textContent = "Детальніше →";
+
     const deleteBtn = document.createElement("button");
     deleteBtn.type = "button";
     deleteBtn.classList.add("delete-btn");
@@ -293,6 +296,7 @@ function renderBooks(booksArray) {
       rating,
       statusWrapper,
       progressContainer,
+      detailsLink,
       deleteBtn,
     );
     listContainer.append(bookCard);
@@ -355,18 +359,27 @@ async function updateBookProgress(bookId, rawPage, cardElement) {
   }
 }
 
-function showLoading(isLoading) {
-  loadingIndicator.style.display = isLoading ? "block" : "none";
+// Показ або приховування індикатора завантаження під час пошуку
+function showLoading(isLoading, loadingIndicator) {
+  if (loadingIndicator) {
+    loadingIndicator.style.display = isLoading ? "block" : "none";
+  }
 }
 
-function showError(message) {
+// Відображення повідомлення про помилку під час пошуку книг
+function showError(message, errorContainer, errorText) {
   if (errorText) errorText.textContent = message;
-  errorContainer.style.display = message ? "flex" : "none";
+  if (errorContainer) {
+    errorContainer.style.display = message ? "flex" : "none";
+  }
 }
 
-async function loadData(query) {
-  showLoading(true);
-  showError("");
+// Завантаження списку книг із зовнішнього API Open Library
+async function loadData(query, elements) {
+  const { loadingIndicator, errorContainer, errorText, listContainer } =
+    elements;
+  showLoading(true, loadingIndicator);
+  showError("", errorContainer, errorText);
   listContainer.innerHTML = "";
 
   try {
@@ -391,19 +404,548 @@ async function loadData(query) {
       };
     });
 
-    renderBooks(formattedBooks);
+    renderBooks(formattedBooks, listContainer);
   } catch (error) {
     if (error.message === "За вашим запитом нічого не знайдено.") {
-      showError(error.message);
+      showError(error.message, errorContainer, errorText);
     } else {
-      showError("Не вдалося завантажити дані. Спробуйте пізніше.");
+      showError(
+        "Не вдалося завантажити дані. Спробуйте пізніше.",
+        errorContainer,
+        errorText,
+      );
     }
     console.error("Деталі помилки:", error);
   } finally {
-    showLoading(false);
+    showLoading(false, loadingIndicator);
   }
 }
 
+// --- Обробники подій ---
+
+// Підключення обробників дій для списку книг у поточній view-функції
+function attachBooksListHandlers(listContainer, onRefreshCurrentView) {
+  // Оновлення статусу книги та введення конкретної сторінки вручну
+  listContainer.addEventListener("change", async (event) => {
+    const bookId = Number(event.target.dataset.id);
+
+    if (event.target.classList.contains("status-select")) {
+      const newStatus = event.target.value;
+      const targetBook = books.find((b) => b.id === bookId);
+
+      if (targetBook) {
+        targetBook.status = newStatus;
+
+        // Синхронізуємо сторінки при ручній зміні статусу
+        if (newStatus === "прочитано") {
+          targetBook.currentPage = targetBook.totalPages || 100;
+        } else if (newStatus === "в планах") {
+          targetBook.currentPage = 0;
+        } else if (
+          newStatus === "читаю" &&
+          targetBook.currentPage >= targetBook.totalPages
+        ) {
+          targetBook.currentPage = Math.max(
+            0,
+            (targetBook.totalPages || 100) - 1,
+          );
+        }
+
+        saveToLocalStorage(books);
+        try {
+          await saveBookToDB(targetBook);
+          books = await getAllBooksFromDB();
+        } catch (error) {
+          console.error("Помилка оновлення статусу в IndexedDB:", error);
+        }
+
+        onRefreshCurrentView();
+      }
+    }
+
+    if (event.target.classList.contains("progress-input")) {
+      const card = event.target.closest(".card");
+      updateBookProgress(bookId, event.target.value, card);
+    }
+  });
+
+  // Видалення книги та швидке додавання +10 сторінок
+  listContainer.addEventListener("click", async (event) => {
+    const bookId = Number(event.target.dataset.id);
+
+    if (event.target.classList.contains("delete-btn")) {
+      books = books.filter((b) => b.id !== bookId);
+      saveToLocalStorage(books);
+
+      try {
+        await deleteBookFromDB(bookId);
+        books = await getAllBooksFromDB();
+      } catch (error) {
+        console.error("Помилка видалення книги з IndexedDB:", error);
+      }
+
+      onRefreshCurrentView();
+    }
+
+    if (event.target.classList.contains("add-pages-btn")) {
+      const targetBook = books.find((b) => b.id === bookId);
+      const card = event.target.closest(".card");
+      if (targetBook && card) {
+        updateBookProgress(bookId, (targetBook.currentPage || 0) + 10, card);
+      }
+    }
+  });
+}
+
+// --- Клієнтська маршрутизація (SPA) ---
+
+// Відображення головної сторінки (маршрут "/") зі списком усіх книг, формою додавання та пошуком
+function renderHomeView() {
+  appContainer.innerHTML = `
+    <section id="add-book">
+      <h2>Додати книгу</h2>
+      <form id="add-book-form">
+        <label for="title">Назва книги:</label>
+        <input type="text" id="title" name="title" required />
+
+        <label for="author">Автор:</label>
+        <input
+          type="text"
+          id="author"
+          name="author"
+          pattern="[^0-9]+"
+          required
+        />
+
+        <label for="status">Статус:</label>
+        <select id="status" name="status">
+          <option value="прочитано">Прочитано</option>
+          <option value="читаю">Читаю</option>
+          <option value="в планах">В планах</option>
+        </select>
+
+        <label for="rating">Рейтинг (1–5):</label>
+        <input
+          type="number"
+          id="rating"
+          name="rating"
+          min="1"
+          max="5"
+          value="5"
+          required
+        />
+
+        <label for="total-pages">Усього сторінок:</label>
+        <input
+          type="number"
+          id="total-pages"
+          name="totalPages"
+          min="1"
+          value="300"
+          required
+        />
+
+        <label for="current-page">Прочитано сторінок:</label>
+        <input
+          type="number"
+          id="current-page"
+          name="currentPage"
+          min="0"
+          value="0"
+          required
+        />
+
+        <button type="submit">Додати книгу</button>
+      </form>
+    </section>
+
+    <section id="search-section">
+      <h2>Пошук книг</h2>
+      <div class="search-controls">
+        <input
+          type="text"
+          id="search-input"
+          placeholder="Введіть назву книги"
+        />
+        <button id="search-button" type="button">Знайти</button>
+      </div>
+
+      <p id="loading-indicator" class="loading-indicator" style="display: none">
+        Пошук книги...
+      </p>
+
+      <div id="error-container" class="error-container" style="display: none">
+        <p id="error-text" class="error-text"></p>
+        <button id="retry-button" class="retry-button" type="button">Оновити</button>
+      </div>
+    </section>
+
+    <section id="my-books">
+      <h2>Мої книги</h2>
+      <div id="db-error" class="error-container" style="display: none; margin-bottom: 1rem">
+        <p id="db-error-text" class="error-text"></p>
+      </div>
+      <div class="cards" id="books-list"></div>
+    </section>
+  `;
+
+  const listContainer = appContainer.querySelector("#books-list");
+  const form = appContainer.querySelector("#add-book-form");
+  const authorInput = appContainer.querySelector("#author");
+  const searchInput = appContainer.querySelector("#search-input");
+  const searchButton = appContainer.querySelector("#search-button");
+  const retryButton = appContainer.querySelector("#retry-button");
+  const loadingIndicator = appContainer.querySelector("#loading-indicator");
+  const errorContainer = appContainer.querySelector("#error-container");
+  const errorText = appContainer.querySelector("#error-text");
+  const dbErrorContainer = appContainer.querySelector("#db-error");
+  const dbErrorText = appContainer.querySelector("#db-error-text");
+
+  if (dbErrorMessage) {
+    showDBError(dbErrorMessage, dbErrorContainer, dbErrorText);
+  }
+
+  renderBooks(books, listContainer);
+  attachBooksListHandlers(listContainer, () =>
+    renderBooks(books, listContainer),
+  );
+
+  authorInput.addEventListener("input", () => {
+    if (authorInput.validity.patternMismatch) {
+      authorInput.setCustomValidity("Введіть коректне ім'я автора (без цифр)");
+    } else {
+      authorInput.setCustomValidity("");
+    }
+  });
+
+  // Додавання нової книги через форму
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const titleInput = form.querySelector("#title");
+    const statusInput = form.querySelector("#status");
+    const ratingInput = form.querySelector("#rating");
+    const totalPagesInput = form.querySelector("#total-pages");
+    const currentPageInput = form.querySelector("#current-page");
+
+    const totalPages = Math.max(1, Number(totalPagesInput.value) || 100);
+    // Якщо статус "прочитано", одразу ставимо 100% сторінок
+    const currentPage =
+      statusInput.value === "прочитано"
+        ? totalPages
+        : Math.min(
+            totalPages,
+            Math.max(0, Number(currentPageInput.value) || 0),
+          );
+
+    const newBook = {
+      id: Date.now(),
+      title: titleInput.value.trim(),
+      author: authorInput.value.trim(),
+      status: statusInput.value,
+      rating: Number(ratingInput.value),
+      currentPage,
+      totalPages,
+    };
+
+    books.push(newBook);
+    saveToLocalStorage(books);
+
+    try {
+      await saveBookToDB(newBook);
+      books = await getAllBooksFromDB();
+    } catch (error) {
+      console.error("Помилка збереження книги в IndexedDB:", error);
+    }
+
+    renderBooks(books, listContainer);
+    form.reset();
+  });
+
+  searchButton.addEventListener("click", () => {
+    const query = searchInput.value.trim();
+    if (query) {
+      loadData(query, {
+        loadingIndicator,
+        errorContainer,
+        errorText,
+        listContainer,
+      });
+    } else {
+      showError(
+        "Будь ласка, введіть назву книги для пошуку.",
+        errorContainer,
+        errorText,
+      );
+    }
+  });
+
+  retryButton.addEventListener("click", () => {
+    const query = searchInput.value.trim();
+    if (query) {
+      loadData(query, {
+        loadingIndicator,
+        errorContainer,
+        errorText,
+        listContainer,
+      });
+    }
+  });
+}
+
+// Відображення сторінки фільтрації книг за статусом (маршрут "/status/:status")
+function renderStatusView({ status }) {
+  const normalizedStatus = status.toLowerCase();
+
+  if (!VALID_STATUSES.includes(normalizedStatus)) {
+    renderNotFoundView();
+    return;
+  }
+
+  const filteredBooks = books.filter((b) => b.status === normalizedStatus);
+
+  appContainer.innerHTML = `
+    <section id="filtered-books">
+      <div class="view-header">
+        <h2>Книги зі статусом: «${normalizedStatus}» (${filteredBooks.length})</h2>
+        <a href="#/" data-link class="back-link">← Усі книги</a>
+      </div>
+      <div class="cards" id="books-list"></div>
+    </section>
+  `;
+
+  const listContainer = appContainer.querySelector("#books-list");
+  renderBooks(filteredBooks, listContainer);
+  attachBooksListHandlers(listContainer, () =>
+    renderStatusView({ status: normalizedStatus }),
+  );
+}
+
+// Відображення сторінки деталей конкретної книги (маршрут "/books/:id")
+function renderBookDetailView({ id }) {
+  const book = books.find((b) => String(b.id) === String(id));
+
+  if (!book) {
+    appContainer.innerHTML = `
+      <section class="not-found-box">
+        <h2>Книгу не знайдено</h2>
+        <p>Запис із ідентифікатором <strong>#${id}</strong> відсутній у вашій бібліотеці.</p>
+        <a href="#/" data-link class="back-link">← Повернутися до списку книг</a>
+      </section>
+    `;
+    updateStatistics();
+    return;
+  }
+
+  const totalPages = Number(book.totalPages) || 100;
+  const currentPage = Number(book.currentPage) || 0;
+  const percent = calculateProgressPercent(currentPage, totalPages);
+
+  appContainer.innerHTML = `
+    <section class="book-detail-section">
+      <a href="#/" data-link class="back-link">← Назад до списку книг</a>
+
+      <article class="card book-detail-card" id="detail-card">
+        <h2>${book.title}</h2>
+        <p><strong>Автор:</strong> ${book.author}</p>
+        <p><strong>Рейтинг:</strong> ${"★".repeat(book.rating)} (${book.rating}/5)</p>
+        <p>
+          <strong>Статус:</strong>
+          <span class="status"></span>
+          <select class="status-select" data-id="${book.id}">
+            <option value="прочитано" ${book.status === "прочитано" ? "selected" : ""}>Прочитано</option>
+            <option value="читаю" ${book.status === "читаю" ? "selected" : ""}>Читаю</option>
+            <option value="в планах" ${book.status === "в планах" ? "selected" : ""}>В планах</option>
+          </select>
+        </p>
+
+        <div class="reading-progress">
+          <div class="progress-header">
+            <span class="progress-text">Сторінка <strong>${currentPage}</strong> із ${totalPages}</span>
+            <span class="progress-percent">${percent}%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill ${percent === 100 ? "is-complete" : ""}"></div>
+          </div>
+          <div class="progress-controls">
+            <input
+              type="number"
+              class="progress-input"
+              data-id="${book.id}"
+              min="0"
+              max="${totalPages}"
+              value="${currentPage}"
+              aria-label="Поточна сторінка"
+            />
+            <button type="button" class="page-btn add-pages-btn" data-id="${book.id}">+10 стор.</button>
+          </div>
+        </div>
+
+        <button type="button" class="delete-btn" data-id="${book.id}">Видалити книгу</button>
+      </article>
+    </section>
+  `;
+
+  const cardEl = appContainer.querySelector("#detail-card");
+  const badgeEl = cardEl.querySelector(".status");
+  const fillEl = cardEl.querySelector(".progress-fill");
+  const statusSelect = cardEl.querySelector(".status-select");
+  const progressInput = cardEl.querySelector(".progress-input");
+  const addPagesBtn = cardEl.querySelector(".add-pages-btn");
+  const deleteBtn = cardEl.querySelector(".delete-btn");
+
+  applyCardStatusStyles(cardEl, badgeEl, book.status);
+  requestAnimationFrame(() => {
+    fillEl.style.width = `${percent}%`;
+  });
+
+  // Оновлення статусу книги на сторінці деталей
+  statusSelect.addEventListener("change", async (event) => {
+    book.status = event.target.value;
+
+    // Синхронізуємо сторінки при ручній зміні статусу
+    if (book.status === "прочитано") {
+      book.currentPage = book.totalPages || 100;
+    } else if (book.status === "в планах") {
+      book.currentPage = 0;
+    } else if (book.status === "читаю" && book.currentPage >= book.totalPages) {
+      book.currentPage = Math.max(0, (book.totalPages || 100) - 1);
+    }
+
+    saveToLocalStorage(books);
+    try {
+      await saveBookToDB(book);
+    } catch (error) {
+      console.error("Помилка оновлення статусу в IndexedDB:", error);
+    }
+    renderBookDetailView({ id: book.id });
+  });
+
+  progressInput.addEventListener("change", (event) => {
+    updateBookProgress(book.id, event.target.value, cardEl);
+  });
+
+  addPagesBtn.addEventListener("click", () => {
+    updateBookProgress(book.id, (book.currentPage || 0) + 10, cardEl);
+  });
+
+  deleteBtn.addEventListener("click", async () => {
+    books = books.filter((b) => b.id !== book.id);
+    saveToLocalStorage(books);
+    try {
+      await deleteBookFromDB(book.id);
+    } catch (error) {
+      console.error("Помилка видалення книги з IndexedDB:", error);
+    }
+    navigate("#/");
+  });
+
+  updateStatistics();
+}
+
+// Відображення сторінки помилки 404 для неіснуючих маршрутів
+function renderNotFoundView() {
+  appContainer.innerHTML = `
+    <section class="not-found-box">
+      <h2>404 — Сторінку не знайдено</h2>
+      <p>Запитаний маршрут не існує в застосунку.</p>
+      <a href="#/" data-link class="back-link">Повернутися на головну</a>
+    </section>
+  `;
+  updateStatistics();
+}
+
+// Таблиця маршрутів домену "Трекер прочитаних книг"
+const routes = [
+  { path: "/", view: renderHomeView },
+  { path: "/books/:id", view: renderBookDetailView },
+  { path: "/status/:status", view: renderStatusView },
+];
+
+// Зіставлення поточного шляху з шаблонами маршрутів та витягування параметрів
+function matchRoute(path) {
+  const normalizedPath = path !== "/" ? path.replace(/\/+$/, "") : "/";
+
+  for (const route of routes) {
+    const paramNames = [];
+    const pattern = route.path.replace(/:([^/]+)/g, (_, paramName) => {
+      paramNames.push(paramName);
+      return "([^/]+)";
+    });
+
+    const regex = new RegExp(`^${pattern}$`);
+    const match = normalizedPath.match(regex);
+
+    if (match) {
+      const params = {};
+      paramNames.forEach((name, index) => {
+        params[name] = decodeURIComponent(match[index + 1]);
+      });
+      return { route, params };
+    }
+  }
+
+  return null;
+}
+
+// Отримання поточного шляху маршруту з хешу адресного рядка
+function getCurrentPath() {
+  const hash = window.location.hash;
+  if (!hash || hash === "#") return "/";
+  return hash.startsWith("#") ? hash.slice(1) : hash;
+}
+
+// Підсвічування активного пункту меню відповідно до поточного маршруту
+function updateActiveNavLink(currentPath) {
+  const navLinks = document.querySelectorAll("nav a[data-link]");
+  navLinks.forEach((link) => {
+    const linkPath = link.getAttribute("href").replace(/^#/, "");
+    link.classList.toggle(
+      "active",
+      decodeURIComponent(linkPath) === currentPath,
+    );
+  });
+}
+
+// Головна функція роутера для вибору та запуску відповідної view-функції
+function router() {
+  const currentPath = getCurrentPath();
+  updateActiveNavLink(currentPath);
+
+  const matched = matchRoute(currentPath);
+  if (matched) {
+    matched.route.view(matched.params);
+  } else {
+    renderNotFoundView();
+  }
+}
+
+// Програмний перехід за внутрішнім маршрутом без перезавантаження сторінки
+function navigate(href) {
+  const targetHash = href.startsWith("#") ? href : `#${href}`;
+  if (window.location.hash === targetHash) {
+    router();
+  } else {
+    window.location.hash = targetHash;
+  }
+}
+
+// Перехоплення кліків за внутрішніми посиланнями з атрибутом data-link
+document.addEventListener("click", (event) => {
+  const link = event.target.closest("[data-link]");
+  if (!link) return;
+
+  event.preventDefault();
+  const href = link.getAttribute("href");
+  if (href) {
+    navigate(href);
+  }
+});
+
+// Обробка навігації браузера (кнопки «Назад» та «Вперед»)
+window.addEventListener("hashchange", router);
+
+// Ініціалізація даних застосунку з IndexedDB / localStorage та перший запуск роутера
 async function initApp() {
   try {
     let dbBooks = await getAllBooksFromDB();
@@ -432,162 +974,17 @@ async function initApp() {
     }
 
     books = dbBooks;
-    applyFilterAndRender();
   } catch (error) {
     console.error("Помилка доступу до IndexedDB:", error);
-    showDBError(
-      "Не вдалося відкрити локальну базу даних IndexedDB. Використовується резервне сховище.",
-    );
+    dbErrorMessage =
+      "Не вдалося відкрити локальну базу даних IndexedDB. Використовується резервне сховище.";
 
     const localBooks = loadFromLocalStorage();
     books = localBooks.length > 0 ? localBooks : defaultBooks;
-    applyFilterAndRender();
   }
+
+  router();
 }
-
-// --- Обробники подій ---
-
-searchButton.addEventListener("click", () => {
-  const query = searchInput.value.trim();
-  if (query) {
-    loadData(query);
-  } else {
-    showError("Будь ласка, введіть назву книги для пошуку.");
-  }
-});
-
-retryButton.addEventListener("click", () => {
-  const query = searchInput.value.trim();
-  if (query) {
-    loadData(query);
-  }
-});
-
-if (statusFilter) {
-  statusFilter.addEventListener("change", () => {
-    applyFilterAndRender();
-  });
-}
-
-// Оновлення статусу книги та введення конкретної сторінки вручну
-listContainer.addEventListener("change", async (event) => {
-  const bookId = Number(event.target.dataset.id);
-
-  if (event.target.classList.contains("status-select")) {
-    const newStatus = event.target.value;
-    const targetBook = books.find((b) => b.id === bookId);
-
-    if (targetBook) {
-      targetBook.status = newStatus;
-
-      // Синхронізуємо сторінки при ручній зміні статусу
-      if (newStatus === "прочитано") {
-        targetBook.currentPage = targetBook.totalPages || 100;
-      } else if (newStatus === "в планах") {
-        targetBook.currentPage = 0;
-      } else if (
-        newStatus === "читаю" &&
-        targetBook.currentPage >= targetBook.totalPages
-      ) {
-        targetBook.currentPage = Math.max(
-          0,
-          (targetBook.totalPages || 100) - 1,
-        );
-      }
-
-      saveToLocalStorage(books);
-      try {
-        await saveBookToDB(targetBook);
-        books = await getAllBooksFromDB();
-      } catch (error) {
-        console.error("Помилка оновлення статусу в IndexedDB:", error);
-      }
-
-      applyFilterAndRender();
-    }
-  }
-
-  if (event.target.classList.contains("progress-input")) {
-    const card = event.target.closest(".card");
-    updateBookProgress(bookId, event.target.value, card);
-  }
-});
-
-// Видалення книги та швидке додавання +10 сторінок
-listContainer.addEventListener("click", async (event) => {
-  const bookId = Number(event.target.dataset.id);
-
-  if (event.target.classList.contains("delete-btn")) {
-    books = books.filter((b) => b.id !== bookId);
-    saveToLocalStorage(books);
-
-    try {
-      await deleteBookFromDB(bookId);
-      books = await getAllBooksFromDB();
-    } catch (error) {
-      console.error("Помилка видалення книги з IndexedDB:", error);
-    }
-
-    applyFilterAndRender();
-  }
-
-  if (event.target.classList.contains("add-pages-btn")) {
-    const targetBook = books.find((b) => b.id === bookId);
-    const card = event.target.closest(".card");
-    if (targetBook && card) {
-      updateBookProgress(bookId, (targetBook.currentPage || 0) + 10, card);
-    }
-  }
-});
-
-authorInput.addEventListener("input", () => {
-  if (authorInput.validity.patternMismatch) {
-    authorInput.setCustomValidity("Введіть коректне ім'я автора (без цифр)");
-  } else {
-    authorInput.setCustomValidity("");
-  }
-});
-
-// Додавання нової книги через форму
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-
-  const titleInput = document.querySelector("#title");
-  const statusInput = document.querySelector("#status");
-  const ratingInput = document.querySelector("#rating");
-  const totalPagesInput = document.querySelector("#total-pages");
-  const currentPageInput = document.querySelector("#current-page");
-
-  const totalPages = Math.max(1, Number(totalPagesInput.value) || 100);
-  // Якщо статус "прочитано", одразу ставимо 100% сторінок
-  const currentPage =
-    statusInput.value === "прочитано"
-      ? totalPages
-      : Math.min(totalPages, Math.max(0, Number(currentPageInput.value) || 0));
-
-  const newBook = {
-    id: Date.now(),
-    title: titleInput.value.trim(),
-    author: authorInput.value.trim(),
-    status: statusInput.value,
-    rating: Number(ratingInput.value),
-    currentPage,
-    totalPages,
-  };
-
-  books.push(newBook);
-  saveToLocalStorage(books);
-
-  try {
-    await saveBookToDB(newBook);
-    books = await getAllBooksFromDB();
-  } catch (error) {
-    console.error("Помилка збереження книги в IndexedDB:", error);
-  }
-
-  applyFilterAndRender();
-  form.reset();
-});
 
 // Запуск застосунку
 initApp();
