@@ -1,6 +1,6 @@
 console.log("app.js підключено");
 
-const API_URL = "https://openlibrary.org/search.json?q=";
+const API_URL = "/api/books";
 const STORAGE_KEY = "tracker_books_v3";
 const MIGRATION_FLAG = "tracker_books_migrated_v3";
 const DB_NAME = "BooksDB";
@@ -374,7 +374,7 @@ function showError(message, errorContainer, errorText) {
   }
 }
 
-// Завантаження списку книг із зовнішнього API Open Library
+// Завантаження списку книг із локального серверного API (/api/books)
 async function loadData(query, elements) {
   const { loadingIndicator, errorContainer, errorText, listContainer } =
     elements;
@@ -383,24 +383,26 @@ async function loadData(query, elements) {
   listContainer.innerHTML = "";
 
   try {
-    const response = await fetch(`${API_URL}${encodeURIComponent(query)}`);
+    const url = query ? `${API_URL}?q=${encodeURIComponent(query)}` : API_URL;
+    const response = await fetch(url);
 
     if (!response.ok) throw new Error(`Помилка сервера: ${response.status}`);
 
     const data = await response.json();
 
-    if (!data.docs || data.docs.length === 0)
+    if (!Array.isArray(data) || data.length === 0) {
       throw new Error("За вашим запитом нічого не знайдено.");
+    }
 
-    const formattedBooks = data.docs.map((doc, idx) => {
+    const formattedBooks = data.map((book, idx) => {
       return {
-        id: Date.now() + idx,
-        title: doc.title,
-        author: doc.author_name ? doc.author_name[0] : "Невідомий автор",
-        status: "в планах",
-        rating: 5,
-        currentPage: 0,
-        totalPages: doc.number_of_pages_median || 250,
+        id: book.id || Date.now() + idx,
+        title: book.title,
+        author: book.author || "Невідомий автор",
+        status: book.status || "в планах",
+        rating: Number(book.rating) || 5,
+        currentPage: Number(book.currentPage) || 0,
+        totalPages: Number(book.totalPages) || 250,
       };
     });
 
