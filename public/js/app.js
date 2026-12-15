@@ -175,6 +175,18 @@ function updateStatistics() {
   if (plannedCount) plannedCount.textContent = `В планах: ${plannedTotal}`;
 }
 
+// Екранування спеціальних HTML-символів для захисту від XSS
+function escapeHtml(str) {
+  const map = {
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  };
+  return String(str).replace(/[&<>"']/g, (ch) => map[ch]);
+}
+
 // Застосування візуальних класів картки та кольорового індикатора статусу
 function applyCardStatusStyles(cardElement, badgeElement, status) {
   cardElement.classList.remove("unread", "planned");
@@ -499,9 +511,7 @@ function attachBooksListHandlers(listContainer, onRefreshCurrentView) {
   });
 }
 
-// --- Клієнтська маршрутизація (SPA) ---
-
-// Відображення головної сторінки (маршрут "/") зі списком усіх книг, формою додавання та пошуком
+// Відображення головної сторінки зі списком усіх книг, формою додавання та пошуком
 function renderHomeView() {
   appContainer.innerHTML = `
     <section id="add-book">
@@ -709,7 +719,7 @@ function renderStatusView({ status }) {
   appContainer.innerHTML = `
     <section id="filtered-books">
       <div class="view-header">
-        <h2>Книги зі статусом: «${normalizedStatus}» (${filteredBooks.length})</h2>
+        <h2>Книги зі статусом: «${escapeHtml(normalizedStatus)}» (${filteredBooks.length})</h2>
         <a href="#/" data-link class="back-link">← Усі книги</a>
       </div>
       <div class="cards" id="books-list"></div>
@@ -731,7 +741,7 @@ function renderBookDetailView({ id }) {
     appContainer.innerHTML = `
       <section class="not-found-box">
         <h2>Книгу не знайдено</h2>
-        <p>Запис із ідентифікатором <strong>#${id}</strong> відсутній у вашій бібліотеці.</p>
+        <p>Запис із ідентифікатором <strong>#${escapeHtml(id)}</strong> відсутній у вашій бібліотеці.</p>
         <a href="#/" data-link class="back-link">← Повернутися до списку книг</a>
       </section>
     `;
@@ -748,8 +758,8 @@ function renderBookDetailView({ id }) {
       <a href="#/" data-link class="back-link">← Назад до списку книг</a>
 
       <article class="card book-detail-card" id="detail-card">
-        <h2>${book.title}</h2>
-        <p><strong>Автор:</strong> ${book.author}</p>
+        <h2>${escapeHtml(book.title)}</h2>
+        <p><strong>Автор:</strong> ${escapeHtml(book.author)}</p>
         <p><strong>Рейтинг:</strong> ${"★".repeat(book.rating)} (${book.rating}/5)</p>
         <p>
           <strong>Статус:</strong>
