@@ -93,7 +93,14 @@ function renderBooks(booksArray) {
     listContainer.append(bookCard);
   });
 
+  const readBooksCount = booksArray.filter((book) => book.finished).length;
+  const readingBooksCount = booksArray.length - readBooksCount;
+
   booksCount.textContent = `Загальна кількість книг: ${booksArray.length}`;
+  document.querySelector("#read-count").textContent =
+    `Прочитано: ${readBooksCount}`;
+  document.querySelector("#reading-count").textContent =
+    `Читаю зараз: ${readingBooksCount}`;
 }
 
 const staticCards = document.querySelectorAll("#books-list .card");
